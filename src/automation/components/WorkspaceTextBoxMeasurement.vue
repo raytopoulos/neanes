@@ -6,52 +6,52 @@
     inert
     aria-hidden="true"
   >
+    <!-- Plain text boxes on repeated templates keep their page context. -->
     <ScorePrintPages
-      v-if="templatePages"
+      v-if="templatePages && plainBoxes.size > 0"
       :workspace="workspace"
       :pages="templatePages"
       :fonts="fonts"
       :editor-language="editorLanguage"
       :overlays="overlays"
-      :measurement-boxes="measurementBoxes"
+      :measurement-boxes="plainBoxes"
       measure-text-only
-      @measured="complete"
-      @failed="failed"
+      @measured="plainHeights.resolve"
+      @failed="plainHeights.reject"
     />
-    <template v-else>
-      <component :is="'style'">{{ paragraphStyleCss }}</component>
-      <template
-        v-for="(element, index) in displayedElements"
-        :key="measurementEditors?.direction ?? index"
-      >
-        <TextBoxRich
-          v-if="element.elementType === ElementType.RichTextBox"
-          :ref="(instance) => setMeasurer(element, instance)"
-          class="rich-text-box-measurement"
-          :element="element as RichTextBoxElement"
-          :footnote-body="footnoteBodyElements.has(element)"
-          :footnote-markers="(element as RichTextBoxElement).footnoteMarkers"
-          :page-setup="workspace.score.pageSetup"
-          :paragraph-styles="workspace.score.paragraphStyles"
-          :initial-martyria-styles="workspace.score.initialMartyriaStyles"
-          :default-initial-martyria-style-id="
-            workspace.score.defaultInitialMartyriaStyleId
-          "
-          :fonts="fonts"
-          :editor-language="editorLanguage"
-          :edit-mode="false"
-          :recalc="true"
-          :measurement-editors="measurementEditors"
-        />
-        <TextBox
-          v-else
-          :ref="(instance) => setMeasurer(element, instance)"
-          :element="element as TextBoxElement"
-          :page-setup="workspace.score.pageSetup"
-          :edit-mode="false"
-        />
-      </template>
+    <template v-else-if="!templatePages">
+      <TextBox
+        v-for="element in plainBoxes"
+        :key="element.id!"
+        :ref="(instance) => setPlainMeasurer(element, instance)"
+        :element="element"
+        :page-setup="workspace.score.pageSetup"
+        :edit-mode="false"
+      />
     </template>
+    <component :is="'style'">{{ paragraphStyleCss }}</component>
+    <TextBoxRich
+      v-if="currentRichText && measurementEditors"
+      :key="measurementEditors.direction"
+      ref="richTextMeasurer"
+      class="rich-text-box-measurement"
+      :class="{ 'print-measurement': templatePages }"
+      :element="currentRichText.box"
+      :metadata="currentRichText.metadata"
+      :footnote-body="footnoteBodyElements.has(currentRichText.box)"
+      :footnote-markers="currentRichText.box.footnoteMarkers"
+      :page-setup="workspace.score.pageSetup"
+      :paragraph-styles="workspace.score.paragraphStyles"
+      :initial-martyria-styles="workspace.score.initialMartyriaStyles"
+      :default-initial-martyria-style-id="
+        workspace.score.defaultInitialMartyriaStyleId
+      "
+      :fonts="fonts"
+      :editor-language="editorLanguage"
+      :edit-mode="false"
+      :recalc="true"
+      :measurement-editors="measurementEditors"
+    />
   </div>
 </template>
 
@@ -59,11 +59,13 @@
 import { getLanguageDirection, type LanguageDirection } from 'ckeditor5';
 import {
   computed,
+  inject,
   nextTick,
   onBeforeUnmount,
   onMounted,
   shallowRef,
   useId,
+  useTemplateRef,
 } from 'vue';
 
 import ScorePrintPages from '@/components/ScorePrintPages.vue';
@@ -78,10 +80,17 @@ import {
 import type { Page } from '@/models/Page';
 import type { Workspace } from '@/models/Workspace';
 import {
+  staticRichTextKey,
+  type StaticRichTextRendering,
+} from '@/services/rendering/staticRichText';
+import {
   getResizableTextBoxes,
+  getTextBoxVariants,
   type MeasuredTextBox,
   type TextBoxHeightMeasurement,
+  type TextBoxMeasurementVariants,
 } from '@/services/rendering/textBoxMeasurement';
+import type { TokenMetadata } from '@/utils/replaceTokens';
 import {
   getInitialRichTextBoxLanguage,
   getRichTextLanguageCode,
@@ -92,54 +101,81 @@ const props = defineProps<{
   workspace: Workspace;
   templatePages?: Page[];
   measurementBoxes?: ReadonlySet<MeasuredTextBox>;
-  reuseRichTextEditors?: boolean;
+  measurementVariants?: TextBoxMeasurementVariants;
   fonts: string[];
   editorLanguage: string;
+  // Set in a hidden renderer with no UI to keep responsive.
+  background?: boolean;
 }>();
 const emit = defineEmits<{
   complete: [heights: TextBoxHeightMeasurement[]];
   failed: [error: Error];
+  progress: [];
 }>();
+interface RichTextMeasurement {
+  box: RichTextBoxElement;
+  variant?: string;
+  metadata?: TokenMetadata;
+}
+interface TextBoxMeasurer {
+  measureTextBox(): Promise<TextBoxHeightMeasurement>;
+}
+interface RichTextBoxMeasurer extends TextBoxMeasurer {
+  captureRendering(): StaticRichTextRendering;
+}
 const overlays = new EditorPreferences();
 const styleScopeId = `text-box-measurement-${useId()}`;
-const elements =
-  props.measurementBoxes === undefined
-    ? getResizableTextBoxes(props.workspace.score)
-    : [...props.measurementBoxes];
-// CKEditor's indent and table converters capture direction during setup.
-const groups = new Map<LanguageDirection, RichTextBoxElement[]>();
-if (props.reuseRichTextEditors) {
-  for (const element of elements) {
-    if (element.elementType === ElementType.RichTextBox) {
-      const box = element as RichTextBoxElement;
-      const language = getInitialRichTextBoxLanguage(
-        box,
-        props.workspace.score.pageSetup,
-      );
-      const direction = getLanguageDirection(
-        getRichTextLanguageCode(language ?? 'en'),
-      );
-      const group = groups.get(direction);
-      if (group === undefined) {
-        groups.set(direction, [box]);
-      } else {
-        group.push(box);
+const targets: ReadonlySet<MeasuredTextBox> =
+  props.measurementBoxes ??
+  new Set(getResizableTextBoxes(props.workspace.score));
+// Repeated templates are measured once for each distinct tokenized content.
+const variants: ReadonlyMap<
+  MeasuredTextBox,
+  ReadonlyMap<string | undefined, TokenMetadata | undefined>
+> = props.templatePages === undefined
+  ? new Map([...targets].map((box) => [box, new Map([[undefined, undefined]])]))
+  : getTextBoxVariants(props.workspace, props.templatePages, targets);
+const plainBoxes = new Set<TextBoxElement>();
+const richTextMeasurements: RichTextMeasurement[] = [];
+for (const [box, contexts] of variants) {
+  if (box.elementType === ElementType.RichTextBox) {
+    const selected = props.measurementVariants?.get(box);
+    for (const [variant, metadata] of contexts) {
+      if (selected === undefined || selected.has(variant)) {
+        richTextMeasurements.push({
+          box: box as RichTextBoxElement,
+          variant,
+          metadata,
+        });
       }
     }
+  } else {
+    plainBoxes.add(box as TextBoxElement);
   }
 }
-const currentBox = shallowRef<RichTextBoxElement>();
+// CKEditor's indent and table converters capture direction during setup, so
+// each direction gets its own reused editor set.
+const groups = Map.groupBy(richTextMeasurements, ({ box }) =>
+  getLanguageDirection(
+    getRichTextLanguageCode(
+      getInitialRichTextBoxLanguage(box, props.workspace.score.pageSetup) ??
+        'en',
+    ),
+  ),
+);
+const currentRichText = shallowRef<RichTextMeasurement>();
 const measurementEditors = shallowRef<{
   direction: LanguageDirection;
   multipanel: boolean;
 }>();
-const displayedElements = computed(() =>
-  props.reuseRichTextEditors
-    ? currentBox.value === undefined
-      ? []
-      : [currentBox.value]
-    : elements,
-);
+const richTextMeasurer =
+  useTemplateRef<RichTextBoxMeasurer>('richTextMeasurer');
+// Provided only by the export renderer, which prints these renderings.
+const staticRichText = inject(staticRichTextKey, undefined);
+const plainMeasurers = new Map<TextBoxElement, TextBoxMeasurer>();
+const plainHeights = Promise.withResolvers<TextBoxHeightMeasurement[]>();
+// Rejection is handled once measurement starts.
+plainHeights.promise.catch(() => undefined);
 const footnoteBodyElements = new Set(
   props.workspace.score.footnotes.flatMap((body) => body.staff.elements),
 );
@@ -149,11 +185,6 @@ const paragraphStyleCss = computed(() =>
     `#${styleScopeId} .ck-content`,
   ),
 );
-interface TextBoxMeasurer {
-  measureTextBox(): Promise<TextBoxHeightMeasurement>;
-}
-const measurers = new Map<MeasuredTextBox, TextBoxMeasurer>();
-let reusableMeasurer: TextBoxMeasurer | null = null;
 let disposed = false;
 let timer = startTimeout();
 
@@ -164,14 +195,11 @@ function startTimeout() {
   );
 }
 
-function setMeasurer(element: MeasuredTextBox, instance: unknown) {
-  const measurer = instance as TextBoxMeasurer | null;
-  if (props.reuseRichTextEditors) {
-    reusableMeasurer = measurer;
-  } else if (measurer === null) {
-    measurers.delete(element);
+function setPlainMeasurer(element: TextBoxElement, instance: unknown) {
+  if (instance === null) {
+    plainMeasurers.delete(element);
   } else {
-    measurers.set(element, measurer);
+    plainMeasurers.set(element, instance as TextBoxMeasurer);
   }
 }
 
@@ -189,16 +217,37 @@ function failed(error: Error) {
   }
 }
 
-async function measureWithReusableEditors() {
+async function measurePlainTextBoxes() {
+  if (plainBoxes.size === 0) {
+    return [];
+  }
+  if (props.templatePages !== undefined) {
+    return plainHeights.promise;
+  }
+  if (plainMeasurers.size !== plainBoxes.size) {
+    throw new Error('TEXT_BOX_MEASUREMENT_FAILED');
+  }
+  return Promise.all(
+    [...plainBoxes].map((element) =>
+      plainMeasurers.get(element)!.measureTextBox(),
+    ),
+  );
+}
+
+// Short slices keep the editor responsive. A background renderer yields less
+// often, but still regularly, so progress is reported and garbage collected.
+const sliceDuration = props.background ? 100 : 8;
+
+async function measureRichTextBoxes() {
   const { score, contentRevision } = props.workspace;
   const heights: TextBoxHeightMeasurement[] = [];
   let sliceStarted = performance.now();
-  for (const [direction, boxes] of groups) {
+  for (const [direction, measurements] of groups) {
     measurementEditors.value = {
       direction,
-      multipanel: boxes.some((box) => box.multipanel),
+      multipanel: measurements.some(({ box }) => box.multipanel),
     };
-    for (const box of boxes) {
+    for (const measurement of measurements) {
       if (
         disposed ||
         props.workspace.score !== score ||
@@ -207,15 +256,24 @@ async function measureWithReusableEditors() {
         throw new Error('LAYOUT_CONFLICT');
       }
 
-      currentBox.value = box;
+      currentRichText.value = measurement;
       await nextTick();
-      if (reusableMeasurer === null) {
+      if (richTextMeasurer.value === null) {
         throw new Error('TEXT_BOX_MEASUREMENT_FAILED');
       }
-      heights.push(await reusableMeasurer.measureTextBox());
-      if (performance.now() - sliceStarted >= 8) {
+      heights.push({
+        ...(await richTextMeasurer.value.measureTextBox()),
+        variant: measurement.variant,
+      });
+      staticRichText?.set(
+        measurement.box,
+        measurement.variant,
+        richTextMeasurer.value.captureRendering(),
+      );
+      if (performance.now() - sliceStarted >= sliceDuration) {
         clearTimeout(timer);
         timer = startTimeout();
+        emit('progress');
         // Give the browser time to paint and handle input between measurements.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         sliceStarted = performance.now();
@@ -226,22 +284,13 @@ async function measureWithReusableEditors() {
 }
 
 onMounted(async () => {
-  if (props.templatePages !== undefined) {
-    return;
-  }
   try {
     await nextTick();
-    if (props.reuseRichTextEditors) {
-      complete(await measureWithReusableEditors());
-      return;
-    }
-    if (measurers.size !== elements.length) {
-      throw new Error('TEXT_BOX_MEASUREMENT_FAILED');
-    }
-    const heights = await Promise.all(
-      elements.map((element) => measurers.get(element)!.measureTextBox()),
-    );
-    complete(heights);
+    const [plain, richText] = await Promise.all([
+      measurePlainTextBoxes(),
+      measureRichTextBoxes(),
+    ]);
+    complete([...plain, ...richText]);
   } catch (error) {
     failed(
       error instanceof Error ? error : new Error('TEXT_BOX_MEASUREMENT_FAILED'),
@@ -264,5 +313,11 @@ onBeforeUnmount(() => {
 
 .rich-text-box-measurement {
   position: relative;
+}
+
+/* Template pages are measured as they print. Match the print renderer's
+   overflow, so a scrollbar never adds height that print omits. */
+.print-measurement :deep(.rich-text-editor) {
+  overflow: visible !important;
 }
 </style>
