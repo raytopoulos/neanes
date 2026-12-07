@@ -83,7 +83,9 @@
       "root": "Plugin",
       "none": "Tidak Ada Plugin Terpasang",
       "openFolder": "Buka Folder Plugin",
-      "reload": "Muat Ulang Plugin"
+      "reload": "Muat Ulang Plugin",
+      "reloadPage": "Muat Ulang Halaman Plugin",
+      "empty": "Buka plugin dari Tampilan > Plugin."
     },
     "resetLayout": "Atur Ulang Tata Letak",
     "generateTestFiles": "Hasilkan File Uji (Debug)"

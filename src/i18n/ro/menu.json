@@ -83,7 +83,9 @@
       "root": "Pluginuri",
       "none": "Niciun plugin instalat",
       "openFolder": "Deschide dosarul pluginurilor",
-      "reload": "Reîncarcă pluginurile"
+      "reload": "Reîncarcă pluginurile",
+      "reloadPage": "Reîncarcă pluginul",
+      "empty": "Deschide un plugin din Vizualizare > Pluginuri."
     },
     "resetLayout": "Resetează aranjarea",
     "generateTestFiles": "Generează fișiere de test (debugare)"

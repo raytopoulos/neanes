@@ -56,6 +56,15 @@ export const workspacePaneDefinitions = [
     id: 'developer',
     titleSelector: ($) => $.menu.view.developer,
   },
+  {
+    // Hosts the plugin opened from View > Plugins (Electron only).
+    allowedEdges: ['left', 'right'],
+    defaultSize: rightPaneDefaultSize,
+    defaultVisible: false,
+    homeEdge: 'right',
+    id: 'plugins',
+    titleSelector: ($) => $.menu.view.plugins.root,
+  },
 ] as const satisfies readonly WorkspacePaneConfig[];
 
 export type WorkspacePane = (typeof workspacePaneDefinitions)[number];

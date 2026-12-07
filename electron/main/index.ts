@@ -47,6 +47,7 @@ import type {
   FileMenuViewStatusBarVisibilityArgs,
   FileMenuViewZoomArgs,
   ListRecoveryCandidatesReplyArgs,
+  OpenPluginArgs,
   OpenWorkspaceFromArgvArgs,
   PrintWorkspaceArgs,
   RecoverySnapshotArgs,
@@ -78,6 +79,11 @@ import { renderPdf } from './export/renderPdf';
 import { renderSnapshot } from './export/renderSnapshot';
 import { readScoreFile, writeScoreFile } from './files/scoreFiles';
 import { type Plugin, readPlugins } from './plugins/pluginBackend';
+import {
+  installPluginHost,
+  pluginPageUrl,
+  pluginScheme,
+} from './plugins/pluginHost';
 import { RecoveryStore } from './recovery';
 
 // The built directory structure
@@ -142,6 +148,7 @@ const maxRecentFiles = 20;
 const storeFilePath = path.join(userDataPath, 'settings.json');
 const pluginsPath = path.join(userDataPath, 'plugins');
 let plugins: Plugin[] = [];
+let pluginHost: ReturnType<typeof installPluginHost> | undefined;
 
 /**
  * Reads the plugins folder. An unpackaged app (npm run dev) also reads each
@@ -210,6 +217,8 @@ const paneMenuItemIds: Record<WorkspacePaneId, string> = {
   'neume-selector': 'view-pane-neume-selector',
   lyrics: 'view-pane-lyrics',
   properties: 'view-pane-properties',
+  // Opened from View > Plugins rather than a checkbox item.
+  plugins: 'view-pane-plugins',
 };
 const zoomMenuItemIds = {
   actualSize: 'view-zoom-actual-size',
@@ -290,6 +299,7 @@ protocol.registerSchemesAsPrivileged([
     scheme: 'app',
     privileges: { secure: true, standard: true, supportFetchAPI: true },
   },
+  pluginScheme,
 ]);
 
 if (
@@ -2378,9 +2388,23 @@ function createMenu() {
           label: i18next.t(($) => $.menu.view.plugins.root),
           submenu: [
             ...(plugins.length > 0
-              ? plugins.map((plugin) => ({
-                  label: plugin.manifest.name ?? plugin.manifest.id,
-                }))
+              ? plugins.map((plugin) => {
+                  const url = pluginPageUrl(plugin);
+                  const name = plugin.manifest.name ?? plugin.manifest.id;
+                  // A plugin without a page has nothing to open.
+                  return url === undefined
+                    ? { label: name, enabled: false }
+                    : {
+                        label: name,
+                        click() {
+                          win?.webContents.send(IpcMainChannels.OpenPlugin, {
+                            pluginId: plugin.manifest.id,
+                            name,
+                            url,
+                          } satisfies OpenPluginArgs);
+                        },
+                      };
+                })
               : [
                   {
                     label: i18next.t(($) => $.menu.view.plugins.none),
@@ -3131,6 +3155,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   quitting = true;
+  pluginHost?.stopBackends();
 });
 
 let automationClosed = false;
@@ -3204,6 +3229,11 @@ app.on('ready', async () => {
       return;
     }
     await scanPlugins();
+    pluginHost = installPluginHost({
+      plugins: () => plugins,
+      bridgeDir: path.join(process.env.PUBLIC!, 'plugin-bridge'),
+      window: () => win,
+    });
     setupAutoUpdater();
     await automation.start();
     if (!win) {
