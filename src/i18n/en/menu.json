@@ -79,6 +79,12 @@
       "textWidth": "Text Width",
       "wholePage": "Whole Page"
     },
+    "plugins": {
+      "root": "Plugins",
+      "none": "No Plugins Installed",
+      "openFolder": "Open Plugins Folder",
+      "reload": "Reload Plugins"
+    },
     "resetLayout": "Reset Layout",
     "generateTestFiles": "Generate Test Files (Debug)"
   },

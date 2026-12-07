@@ -77,6 +77,7 @@ import { printPdf } from './export/printPdf';
 import { renderPdf } from './export/renderPdf';
 import { renderSnapshot } from './export/renderSnapshot';
 import { readScoreFile, writeScoreFile } from './files/scoreFiles';
+import { type Plugin, readPlugins } from './plugins/pluginBackend';
 import { RecoveryStore } from './recovery';
 
 // The built directory structure
@@ -140,6 +141,24 @@ const recoveryStore = new RecoveryStore(
 const maxRecentFiles = 20;
 const storeFilePath = path.join(userDataPath, 'settings.json');
 const pluginsPath = path.join(userDataPath, 'plugins');
+let plugins: Plugin[] = [];
+
+/**
+ * Reads the plugins folder. An unpackaged app (npm run dev) also reads each
+ * plugin's manifest.debug.json, so plugins can run from source.
+ */
+async function scanPlugins() {
+  await fs.mkdir(pluginsPath, { recursive: true });
+  const result = await readPlugins(pluginsPath, { debug: !app.isPackaged });
+  for (const { dir, error } of result.errors) {
+    console.error(`Skipping plugin ${dir}:`, error);
+  }
+  plugins = result.plugins.sort((a, b) =>
+    (a.manifest.name ?? a.manifest.id).localeCompare(
+      b.manifest.name ?? b.manifest.id,
+    ),
+  );
+}
 
 const isMac = process.platform === 'darwin';
 const silentPdf = process.argv.includes('--silent-pdf');
@@ -2355,6 +2374,34 @@ function createMenu() {
             ),
           ],
         },
+        {
+          label: i18next.t(($) => $.menu.view.plugins.root),
+          submenu: [
+            ...(plugins.length > 0
+              ? plugins.map((plugin) => ({
+                  label: plugin.manifest.name ?? plugin.manifest.id,
+                }))
+              : [
+                  {
+                    label: i18next.t(($) => $.menu.view.plugins.none),
+                    enabled: false,
+                  },
+                ]),
+            { type: 'separator' },
+            {
+              label: i18next.t(($) => $.menu.view.plugins.openFolder),
+              click() {
+                void shell.openPath(pluginsPath);
+              },
+            },
+            {
+              label: i18next.t(($) => $.menu.view.plugins.reload),
+              click() {
+                void scanPlugins().then(createMenu);
+              },
+            },
+          ],
+        },
         { type: 'separator' },
         createPaneMenuItem(
           'neume-selector',
@@ -3156,7 +3203,7 @@ app.on('ready', async () => {
       await automation.start();
       return;
     }
-    await fs.mkdir(pluginsPath, { recursive: true });
+    await scanPlugins();
     setupAutoUpdater();
     await automation.start();
     if (!win) {

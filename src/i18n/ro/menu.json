@@ -79,6 +79,12 @@
       "textWidth": "Lățime text",
       "wholePage": "Pagină întreagă"
     },
+    "plugins": {
+      "root": "Pluginuri",
+      "none": "Niciun plugin instalat",
+      "openFolder": "Deschide dosarul pluginurilor",
+      "reload": "Reîncarcă pluginurile"
+    },
     "resetLayout": "Resetează aranjarea",
     "generateTestFiles": "Generează fișiere de test (debugare)"
   },

@@ -79,6 +79,12 @@
       "textWidth": "Lebar Teks",
       "wholePage": "Seluruh Halaman"
     },
+    "plugins": {
+      "root": "Plugin",
+      "none": "Tidak Ada Plugin Terpasang",
+      "openFolder": "Buka Folder Plugin",
+      "reload": "Muat Ulang Plugin"
+    },
     "resetLayout": "Atur Ulang Tata Letak",
     "generateTestFiles": "Hasilkan File Uji (Debug)"
   },
