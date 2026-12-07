@@ -60,7 +60,21 @@ export interface NeanesBackend {
   ): () => void;
 }
 
+/**
+ * <neanes-icon name="eraser" weight="bold"> shows a Phosphor icon (weights:
+ * regular, thin, light, bold, fill, duotone; https://phosphoricons.com).
+ * <neanes-icon set="neanes" name="martyria"> shows one of Neanes' own icons,
+ * named as in src/assets/icons. Icons take the text color and are 1.25em; the
+ * red parts of Neanes' icons use the --neanes-icon-accent color.
+ * The SVG files are also at /__neanes/phosphor/<weight>/<name>[-<weight>].svg
+ * and /__neanes/icons/<name>.svg.
+ */
+export type NeanesIconElement = HTMLElement;
+
 declare global {
+  interface HTMLElementTagNameMap {
+    'neanes-icon': NeanesIconElement;
+  }
   interface Window {
     readonly neanes: { editor: NeanesEditor; backend: NeanesBackend };
   }

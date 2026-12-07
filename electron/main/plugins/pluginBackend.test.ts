@@ -10,6 +10,7 @@ import {
   manifestFileName,
   readPlugin,
   readPlugins,
+  resolveBridgeFile,
   resolvePluginFile,
   spawnPluginBackend,
 } from './pluginBackend';
@@ -37,6 +38,40 @@ describe('plugin files', () => {
       '/%E0%A4%A',
     ]) {
       expect(resolvePluginFile(root, urlPath), urlPath).toBeNull();
+    }
+  });
+});
+
+describe('bridge files', () => {
+  const bridge = path.resolve('bridge');
+  const icons = path.resolve('icons');
+  const phosphor = path.resolve('phosphor');
+  const mounts = [
+    { prefix: '/__neanes/icons/', dir: icons },
+    { prefix: '/__neanes/phosphor/', dir: phosphor },
+    { prefix: '/__neanes/', dir: bridge },
+  ];
+
+  it('serves each prefix from its folder', () => {
+    expect(resolveBridgeFile(mounts, '/__neanes/bridge.js')).toBe(
+      path.join(bridge, 'bridge.js'),
+    );
+    expect(resolveBridgeFile(mounts, '/__neanes/icons/martyria.svg')).toBe(
+      path.join(icons, 'martyria.svg'),
+    );
+    expect(
+      resolveBridgeFile(mounts, '/__neanes/phosphor/bold/eraser-bold.svg'),
+    ).toBe(path.join(phosphor, 'bold', 'eraser-bold.svg'));
+  });
+
+  it('refuses paths outside the mount they start in', () => {
+    for (const urlPath of [
+      '/other.js',
+      '/__neanes/icons/../bridge.js',
+      '/__neanes/icons/%2e%2e/%2e%2e/secret.txt',
+      '/__neanes/phosphor/..%2fsecret.txt',
+    ]) {
+      expect(resolveBridgeFile(mounts, urlPath), urlPath).toBeNull();
     }
   });
 });

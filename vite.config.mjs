@@ -1,4 +1,4 @@
-import { rmSync } from 'node:fs';
+import { cpSync, rmSync } from 'node:fs';
 
 import eslintPlugin from '@nabla/vite-plugin-eslint';
 import tailwindcss from '@tailwindcss/vite';
@@ -37,6 +37,38 @@ const libFontNodeBuiltinStub = () => {
       if (id === stubId) {
         return 'export default {};';
       }
+    },
+  };
+};
+
+// Plugin pages load Neanes' own icons and the Phosphor icons from
+// /__neanes/icons/ and /__neanes/phosphor/ (electron/main/plugins/pluginHost.ts).
+// A packaged app serves them from plugin-bridge, so copy them there; the dev
+// server serves them from where they are.
+const copyPluginBridgeIcons = () => {
+  let outDir;
+
+  return {
+    name: 'copy-plugin-bridge-icons',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      const bridge = path.join(outDir, 'plugin-bridge');
+      cpSync(
+        path.resolve(import.meta.dirname, 'src/assets/icons'),
+        path.join(bridge, 'icons'),
+        { recursive: true },
+      );
+      cpSync(
+        path.resolve(
+          import.meta.dirname,
+          'node_modules/@phosphor-icons/core/assets',
+        ),
+        path.join(bridge, 'phosphor'),
+        { recursive: true },
+      );
     },
   };
 };
@@ -136,6 +168,7 @@ export default defineConfig(({ command, mode }) => {
             },
           })
         : undefined,
+      isElectron ? copyPluginBridgeIcons() : undefined,
       vue(),
       tailwindcss(),
       process.env.VITE_ENABLE_DEV_TOOLS === 'true' ? VueDevTools() : undefined,

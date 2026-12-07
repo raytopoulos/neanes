@@ -130,6 +130,25 @@ export function resolvePluginFile(root: string, urlPath: string) {
   return file;
 }
 
+/** A URL path prefix, ending in '/', and the folder it serves. */
+export interface BridgeMount {
+  prefix: string;
+  dir: string;
+}
+
+/**
+ * Maps a URL path to a file of the first mount whose prefix it starts with,
+ * or null when there is none or the path would leave that mount's folder.
+ */
+export function resolveBridgeFile(mounts: BridgeMount[], urlPath: string) {
+  const mount = mounts.find((candidate) =>
+    urlPath.startsWith(candidate.prefix),
+  );
+  return mount
+    ? resolvePluginFile(mount.dir, urlPath.slice(mount.prefix.length - 1))
+    : null;
+}
+
 /**
  * Reads every plugin folder in `pluginsDir`. A folder whose manifest cannot
  * be read is reported in `errors` and skipped, so one broken plugin does not

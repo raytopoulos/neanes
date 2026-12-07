@@ -13,7 +13,12 @@ import {
   IpcMainChannels,
   IpcRendererChannels,
 } from '../../../src/ipc/ipcChannels';
-import { type Plugin, resolvePluginFile } from './pluginBackend';
+import {
+  type BridgeMount,
+  type Plugin,
+  resolveBridgeFile,
+  resolvePluginFile,
+} from './pluginBackend';
 import { PluginBackends } from './pluginBackends';
 
 /**
@@ -25,8 +30,21 @@ export const pluginScheme: CustomScheme = {
   privileges: { standard: true, secure: true, supportFetchAPI: true },
 };
 
-/** Every plugin page can load the bridge (bridge.js, bridge.d.ts) from here. */
+/**
+ * Every plugin page can load what Neanes shares from here: the bridge
+ * (bridge.js, bridge.d.ts), Neanes' own icons, and the Phosphor icons.
+ */
 const bridgePrefix = '/__neanes/';
+
+/** The folders that /__neanes/ serves. */
+export interface BridgeDirs {
+  /** bridge.js and bridge.d.ts */
+  bridge: string;
+  /** Neanes' own icons, <name>.svg, at /__neanes/icons/ */
+  icons: string;
+  /** Phosphor's <weight>/<name>.svg, at /__neanes/phosphor/ */
+  phosphor: string;
+}
 
 export function pluginPageUrl(plugin: Plugin) {
   return plugin.manifest.ui === undefined
@@ -43,11 +61,16 @@ export function pluginPageUrl(plugin: Plugin) {
  */
 export function installPluginHost(options: {
   plugins(): Plugin[];
-  bridgeDir: string;
+  bridgeDirs: BridgeDirs;
   window(): BrowserWindow | null;
 }) {
   const findPlugin = (pluginId: string) =>
     options.plugins().find((plugin) => plugin.manifest.id === pluginId);
+  const mounts: BridgeMount[] = [
+    { prefix: `${bridgePrefix}icons/`, dir: options.bridgeDirs.icons },
+    { prefix: `${bridgePrefix}phosphor/`, dir: options.bridgeDirs.phosphor },
+    { prefix: bridgePrefix, dir: options.bridgeDirs.bridge },
+  ];
 
   protocol.handle(pluginScheme.scheme, (request) => {
     const url = new URL(request.url);
@@ -55,10 +78,7 @@ export function installPluginHost(options: {
     const file = !plugin
       ? null
       : url.pathname.startsWith(bridgePrefix)
-        ? resolvePluginFile(
-            options.bridgeDir,
-            url.pathname.slice(bridgePrefix.length - 1),
-          )
+        ? resolveBridgeFile(mounts, url.pathname)
         : resolvePluginFile(plugin.root, url.pathname);
     if (!file) {
       return new Response('Not found', { status: 404 });
