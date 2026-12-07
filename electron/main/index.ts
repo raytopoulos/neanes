@@ -80,6 +80,7 @@ import { renderSnapshot } from './export/renderSnapshot';
 import { readScoreFile, writeScoreFile } from './files/scoreFiles';
 import { type Plugin, readPlugins } from './plugins/pluginBackend';
 import {
+  type BridgeDirs,
   installPluginHost,
   pluginPageUrl,
   pluginScheme,
@@ -149,6 +150,28 @@ const storeFilePath = path.join(userDataPath, 'settings.json');
 const pluginsPath = path.join(userDataPath, 'plugins');
 let plugins: Plugin[] = [];
 let pluginHost: ReturnType<typeof installPluginHost> | undefined;
+
+/**
+ * What plugin pages can load from /__neanes/. A build copies the icons into
+ * plugin-bridge (vite.config.mjs, copyPluginBridgeIcons); the dev server
+ * serves them from where they are.
+ */
+function pluginBridgeDirs(): BridgeDirs {
+  const bridge = path.join(process.env.PUBLIC!, 'plugin-bridge');
+  if (!process.env.VITE_DEV_SERVER_URL) {
+    return {
+      bridge,
+      icons: path.join(bridge, 'icons'),
+      phosphor: path.join(bridge, 'phosphor'),
+    };
+  }
+  const appRoot = path.join(process.env.DIST_ELECTRON!, '..');
+  return {
+    bridge,
+    icons: path.join(appRoot, 'src/assets/icons'),
+    phosphor: path.join(appRoot, 'node_modules/@phosphor-icons/core/assets'),
+  };
+}
 
 /**
  * Reads the plugins folder. An unpackaged app (npm run dev) also reads each
@@ -3231,7 +3254,7 @@ app.on('ready', async () => {
     await scanPlugins();
     pluginHost = installPluginHost({
       plugins: () => plugins,
-      bridgeDir: path.join(process.env.PUBLIC!, 'plugin-bridge'),
+      bridgeDirs: pluginBridgeDirs(),
       window: () => win,
     });
     setupAutoUpdater();
