@@ -65,6 +65,11 @@ export enum IpcMainChannels {
   OpenAboutDialog = 'OpenAboutDialog',
   OpenMcpSetupDialog = 'OpenMcpSetupDialog',
 
+  // Electron-only plugins; see electron/main/plugins/.
+  OpenPlugin = 'OpenPlugin',
+  PluginBackendData = 'PluginBackendData',
+  PluginBackendExit = 'PluginBackendExit',
+
   FileMenuInsertAnnotation = 'FileMenuInsertAnnotation',
   FileMenuInsertAlternateLine = 'FileMenuInsertAlternateLine',
   FileMenuInsertTextBox = 'FileMenuInsertTextBox',
@@ -113,6 +118,10 @@ export enum IpcRendererChannels {
   AutomationPreviewPage = 'AutomationPreviewPage',
   DownloadUpdate = 'DownloadUpdate',
   RestartToInstallUpdate = 'RestartToInstallUpdate',
+
+  PluginBackendStart = 'PluginBackendStart',
+  PluginBackendWrite = 'PluginBackendWrite',
+  PluginBackendStop = 'PluginBackendStop',
 
   SetCanUndo = 'SetCanUndo',
   SetCanRedo = 'SetCanRedo',
@@ -218,6 +227,33 @@ export interface ShowMessageBoxReplyArgs {
 export interface FileMenuInsertTextboxArgs {
   inline: boolean;
 }
+
+export interface OpenPluginArgs {
+  pluginId: string;
+  name: string;
+  /** The plugin's sidebar page, a neanes-plugin:// URL. */
+  url: string;
+}
+
+export interface PluginBackendDataArgs {
+  pluginId: string;
+  data: Uint8Array;
+}
+
+export interface PluginBackendExitArgs {
+  pluginId: string;
+  code: number | null;
+  /** Set when the backend could not be started. */
+  error?: string;
+}
+
+export interface PluginBackendWriteArgs {
+  pluginId: string;
+  data: Uint8Array;
+}
+
+export type PluginBackendStartReplyArgs =
+  { success: true } | { success: false; error: string };
 
 export interface FileMenuViewPaneVisibilityArgs {
   paneId: WorkspacePaneId;

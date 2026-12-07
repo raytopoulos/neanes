@@ -1,0 +1,76 @@
+import { z } from 'zod';
+
+/**
+ * Messages between a plugin page (public/plugin-bridge.js) and the editor's
+ * plugin pane, sent with postMessage. Every message carries `neanes: 1`.
+ */
+const envelope = { neanes: z.literal(1), kind: z.literal('request') };
+const requestId = z.number().int().nonnegative();
+
+const pluginRequestSchema = z.discriminatedUnion('method', [
+  z.strictObject({
+    ...envelope,
+    id: requestId,
+    method: z.literal('editor.call'),
+    params: z.strictObject({ tool: z.string(), arguments: z.unknown() }),
+  }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
+    method: z.literal('backend.start'),
+  }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
+    method: z.literal('backend.write'),
+    params: z.strictObject({ data: z.instanceof(Uint8Array) }),
+  }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
+    method: z.literal('backend.stop'),
+  }),
+]);
+
+export type PluginRequest = z.output<typeof pluginRequestSchema>;
+
+/** Returns the request, or null for anything that is not a plugin request. */
+export function parsePluginRequest(data: unknown): PluginRequest | null {
+  const result = pluginRequestSchema.safeParse(data);
+  return result.success ? result.data : null;
+}
+
+export type PluginEvent =
+  /**
+   * The document changed. `elementRefs` lists the changed elements, as
+   * get_elements reports them, or is null when they are unknown.
+   */
+  | {
+      event: 'editor.changed';
+      payload: { documentId: string; elementRefs: string[] | null };
+    }
+  | { event: 'editor.selectionChanged'; payload: { documentId: string } }
+  /** Another document became the selected one. */
+  | { event: 'editor.documentChanged'; payload: { documentId: string } }
+  | { event: 'backend.data'; payload: { data: Uint8Array } }
+  | {
+      event: 'backend.exit';
+      payload: { code: number | null; error?: string };
+    };
+
+export type PluginHostMessage =
+  | {
+      neanes: 1;
+      kind: 'response';
+      id: number;
+      ok: true;
+      result: unknown;
+    }
+  | {
+      neanes: 1;
+      kind: 'response';
+      id: number;
+      ok: false;
+      error: unknown;
+    }
+  | ({ neanes: 1; kind: 'event' } & PluginEvent);

@@ -1,0 +1,68 @@
+// Types for window.neanes, provided by /__neanes/bridge.js. Copy this file into
+// a plugin's TypeScript sources to type-check calls to the bridge.
+
+export interface NeanesDocumentSummary {
+  documentId: string;
+  revision: number;
+  filePath: string | null;
+  title: string;
+  hasUnsavedChanges: boolean;
+  selected: boolean;
+  elementCount: number;
+}
+
+/** A failed editor request: `code` is a Neanes automation error code. */
+export interface NeanesError extends Error {
+  code?: string;
+  details: unknown;
+}
+
+export interface NeanesEditor {
+  /**
+   * Runs a Neanes document tool, with the same arguments and results as the
+   * MCP tool of that name (get_elements, edit_elements, get_selection, ...).
+   * Edits go through the editor's undo history. Tools that touch files are
+   * not available to plugins.
+   */
+  call<T = unknown>(tool: string, args?: object): Promise<T>;
+  /** The document selected in the editor, or null when there is none. */
+  selectedDocument(): Promise<NeanesDocumentSummary | null>;
+  /**
+   * Called after edits, undo and redo. `elementRefs` are the changed elements,
+   * as get_elements reports them (`elementRef`); null when unknown.
+   */
+  onChange(
+    callback: (change: {
+      documentId: string;
+      elementRefs: string[] | null;
+    }) => void,
+  ): () => void;
+  onSelectionChange(
+    callback: (change: { documentId: string }) => void,
+  ): () => void;
+  /** Called when another document becomes the selected one. */
+  onDocumentChange(
+    callback: (change: { documentId: string }) => void,
+  ): () => void;
+}
+
+export interface NeanesBackend {
+  /** Starts the plugin's backend (manifest "backend") unless it is running. */
+  start(): Promise<void>;
+  /** Writes to the backend's stdin. Strings are sent as UTF-8. */
+  write(data: Uint8Array | string): Promise<void>;
+  /** Closes the backend's stdin; it is killed if it does not exit soon. */
+  stop(): Promise<void>;
+  /** Receives the backend's stdout, in chunks as they arrive. */
+  onData(callback: (data: Uint8Array) => void): () => void;
+  onExit(
+    callback: (exit: { code: number | null; error?: string }) => void,
+  ): () => void;
+}
+
+declare global {
+  interface Window {
+    readonly neanes: { editor: NeanesEditor; backend: NeanesBackend };
+  }
+  const neanes: Window['neanes'];
+}

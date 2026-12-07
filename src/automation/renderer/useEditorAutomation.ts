@@ -16,7 +16,7 @@ import {
   type AutomationReply,
   parseAutomationRequest,
 } from '../contracts/protocol';
-import { canRunWhileEditorBusy } from '../contracts/toolBehavior';
+import { canRunWhileEditorBusy, isPluginTool } from '../contracts/toolBehavior';
 import { batchUpdateFiles } from '../documents/batchFiles';
 import { McpDocumentAdapter } from '../documents/McpDocumentAdapter';
 import {
@@ -24,6 +24,11 @@ import {
   PrivateDocumentStore,
 } from '../documents/privateDocumentStore';
 import { AutomationIpcClient } from '../ipc/AutomationIpcClient';
+
+/** A plugin's tool call result, safe to post to the plugin's page. */
+export type PluginReply =
+  | { success: true; result: unknown }
+  | { success: false; error: ReturnType<typeof automationError> };
 
 export function useEditorAutomation(options: {
   enabled: boolean;
@@ -35,7 +40,15 @@ export function useEditorAutomation(options: {
   renderPages(workspace: Workspace): Promise<Page[]>;
 }) {
   if (!options.enabled) {
-    return { ready() {}, ownsPrivateWorkspace: () => false };
+    return {
+      ready() {},
+      ownsPrivateWorkspace: () => false,
+      executePluginRequest: async (): Promise<PluginReply> => ({
+        success: false,
+        error: automationError(new Error('Plugins are not available here.')),
+      }),
+      pluginElementRefs: (): string[] => [],
+    };
   }
   const ipc = new AutomationIpcClient();
   const privateHooks: PrivateDocumentHooks = {
@@ -142,7 +155,45 @@ export function useEditorAutomation(options: {
   onBeforeUnmount(() =>
     EventBus.$off(IpcMainChannels.AutomationRequest, enqueue),
   );
+  /**
+   * Runs a document tool for a plugin, queued with MCP requests so the two
+   * never interleave. Plugins work on open documents only, so tools that read
+   * or write files, or that need an authorized MCP request in main, are not
+   * available to them.
+   */
+  function executePluginRequest(value: unknown): Promise<PluginReply> {
+    return requestQueue.run(async () => {
+      try {
+        const request = parseAutomationRequest(value);
+        if (
+          request.tool === 'discover_score_files' ||
+          request.tool === 'batch_update_files' ||
+          !isPluginTool(request.tool)
+        ) {
+          throw new Error(
+            `TOOL_NOT_AVAILABLE: Plugins cannot use ${request.tool}.`,
+          );
+        }
+        if (!canRunWhileEditorBusy(request.tool)) {
+          const busy = options.busyState();
+          if (busy) {
+            throw editorBusyError(busy);
+          }
+        }
+        return {
+          success: true,
+          result: await documentTools.execute(request),
+        } as const;
+      } catch (error) {
+        return { success: false, error: automationError(error) } as const;
+      }
+    });
+  }
+
   return {
+    executePluginRequest,
+    pluginElementRefs: (workspace: Workspace, objects: readonly object[]) =>
+      documentTools.elementRefs(workspace, objects),
     ready: () => EventBus.$emit(IpcRendererChannels.AutomationReady),
     ownsPrivateWorkspace: (workspace: Workspace) =>
       (privateStore?.owns(workspace) ?? false) ||

@@ -15,6 +15,8 @@ export interface PluginBackend {
 export interface PluginManifest {
   id: string;
   name?: string;
+  /** The plugin's sidebar page, relative to the plugin root. */
+  ui?: string;
   backend?: PluginBackend;
 }
 
@@ -77,8 +79,16 @@ export async function readPlugin(
     }
   }
 
-  if (typeof raw.id !== 'string' || raw.id === '') {
-    throw new Error(`${manifestFile}: "id" must be a non-empty string`);
+  // The id is also the host name of the plugin's URLs, so it is restricted to
+  // characters that survive URL parsing unchanged.
+  if (typeof raw.id !== 'string' || !pluginIdPattern.test(raw.id)) {
+    throw new Error(
+      `${manifestFile}: "id" must be lowercase letters, digits and dashes`,
+    );
+  }
+
+  if (raw.ui !== undefined && (typeof raw.ui !== 'string' || raw.ui === '')) {
+    throw new Error(`${manifestFile}: "ui" must be a path to an HTML file`);
   }
 
   return {
@@ -86,12 +96,38 @@ export async function readPlugin(
     manifest: {
       id: raw.id,
       name: typeof raw.name === 'string' ? raw.name : undefined,
+      ui: raw.ui,
       backend:
         raw.backend === undefined
           ? undefined
           : parseBackend(raw.backend, manifestFile),
     },
   };
+}
+
+const pluginIdPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * Maps a URL path to a file inside the plugin's folder, or null when the
+ * path would leave it.
+ */
+export function resolvePluginFile(root: string, urlPath: string) {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    return null;
+  }
+  const file = path.resolve(root, `.${decoded}`);
+  const relative = path.relative(root, file);
+  if (
+    relative === '' ||
+    relative.startsWith('..') ||
+    path.isAbsolute(relative)
+  ) {
+    return null;
+  }
+  return file;
 }
 
 /**

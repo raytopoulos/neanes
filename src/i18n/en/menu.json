@@ -83,7 +83,9 @@
       "root": "Plugins",
       "none": "No Plugins Installed",
       "openFolder": "Open Plugins Folder",
-      "reload": "Reload Plugins"
+      "reload": "Reload Plugins",
+      "reloadPage": "Reload Plugin",
+      "empty": "Open a plugin from View > Plugins."
     },
     "resetLayout": "Reset Layout",
     "generateTestFiles": "Generate Test Files (Debug)"

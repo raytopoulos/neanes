@@ -10,8 +10,36 @@ import {
   manifestFileName,
   readPlugin,
   readPlugins,
+  resolvePluginFile,
   spawnPluginBackend,
 } from './pluginBackend';
+
+describe('plugin files', () => {
+  const root = path.resolve('plugin-root');
+
+  it('maps URL paths to files inside the plugin folder', () => {
+    expect(resolvePluginFile(root, '/ui/index.html')).toBe(
+      path.join(root, 'ui', 'index.html'),
+    );
+    expect(resolvePluginFile(root, '/ui/hello%20world.js')).toBe(
+      path.join(root, 'ui', 'hello world.js'),
+    );
+  });
+
+  it('refuses paths outside the plugin folder', () => {
+    for (const urlPath of [
+      '/',
+      '/../secret.txt',
+      '/ui/../../secret.txt',
+      '/%2e%2e/secret.txt',
+      '/..%2fsecret.txt',
+      '/..%5csecret.txt',
+      '/%E0%A4%A',
+    ]) {
+      expect(resolvePluginFile(root, urlPath), urlPath).toBeNull();
+    }
+  });
+});
 
 describe('plugin backends', () => {
   let directory: string;
@@ -77,6 +105,25 @@ describe('plugin backends', () => {
     await fs.writeFile(path.join(dir, debugManifestFileName), '{ nope');
 
     await expect(readPlugin(dir, { debug: true })).rejects.toThrow(SyntaxError);
+  });
+
+  it('rejects ids that cannot be a URL host name', async () => {
+    for (const id of ['', 'OCR', 'my plugin', 'a/b', '-ocr']) {
+      const dir = path.join(directory, 'bad');
+      await writePlugin(dir, { id });
+      await expect(readPlugin(dir, { debug: false }), id).rejects.toThrow(
+        /"id" must be/,
+      );
+    }
+  });
+
+  it('reads the page path', async () => {
+    const dir = path.join(directory, 'ocr');
+    await writePlugin(dir, { id: 'ocr', ui: 'ui/index.html' });
+
+    expect((await readPlugin(dir, { debug: false })).manifest.ui).toBe(
+      'ui/index.html',
+    );
   });
 
   it('rejects a backend without a command', async () => {

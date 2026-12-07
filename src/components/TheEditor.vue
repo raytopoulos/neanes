@@ -64,6 +64,7 @@ import NeumeSelector from '@/components/NeumeSelector.vue';
 import PageSetupDialog from '@/components/PageSetupDialog.vue';
 import ParagraphStylesDialog from '@/components/ParagraphStylesDialog.vue';
 import PlaybackSettingsDialog from '@/components/PlaybackSettingsDialog.vue';
+import PluginPane from '@/components/PluginPane.vue';
 import type { InspectorContext } from '@/components/properties/InspectorContext';
 import PropertiesPane from '@/components/properties/PropertiesPane.vue';
 import RecoveryDialog from '@/components/RecoveryDialog.vue';
@@ -125,6 +126,7 @@ import type {
   FileMenuViewPaneVisibilityArgs,
   FileMenuViewStatusBarVisibilityArgs,
   FileMenuViewZoomArgs,
+  OpenPluginArgs,
   RecoveryCandidateArgs,
   RecoverySnapshotArgs,
   ShowMessageBoxReplyArgs,
@@ -2011,6 +2013,7 @@ onMounted(() => {
   EventBus.$on(IpcMainChannels.FileMenuPreferences, onFileMenuPreferences);
   EventBus.$on(IpcMainChannels.OpenAboutDialog, onOpenAboutDialog);
   EventBus.$on(IpcMainChannels.OpenMcpSetupDialog, onOpenMcpSetupDialog);
+  EventBus.$on(IpcMainChannels.OpenPlugin, onOpenPlugin);
   EventBus.$on(
     IpcMainChannels.FileMenuInsertAnnotation,
     onFileMenuInsertAnnotation,
@@ -2138,6 +2141,7 @@ onBeforeUnmount(() => {
   EventBus.$off(IpcMainChannels.FileMenuPreferences, onFileMenuPreferences);
   EventBus.$off(IpcMainChannels.OpenAboutDialog, onOpenAboutDialog);
   EventBus.$off(IpcMainChannels.OpenMcpSetupDialog, onOpenMcpSetupDialog);
+  EventBus.$off(IpcMainChannels.OpenPlugin, onOpenPlugin);
   EventBus.$off(
     IpcMainChannels.FileMenuInsertAnnotation,
     onFileMenuInsertAnnotation,
@@ -10263,6 +10267,13 @@ function onFileMenuPreferences() {
   }
 }
 
+const openPlugin = ref<OpenPluginArgs | null>(null);
+
+function onOpenPlugin(args: OpenPluginArgs) {
+  openPlugin.value = args;
+  setPaneVisibility('plugins', true);
+}
+
 function onOpenMcpSetupDialog() {
   if (isElectron() && !dialogOpen.value) {
     mcpSetupDialogIsOpen.value = true;
@@ -11095,6 +11106,15 @@ function renderTabLabel(tab: Tab) {
             @reload-diagnostics="reloadDeveloperPaneDiagnostics"
             @update:open-sections="developerPaneOpenSections = $event"
             @update:toggle="updateDeveloperToggle"
+          />
+        </template>
+
+        <template #plugins>
+          <PluginPane
+            :plugin="openPlugin"
+            :workspace="selectedWorkspace"
+            :execute-request="editorAutomation.executePluginRequest"
+            :element-refs="editorAutomation.pluginElementRefs"
           />
         </template>
 

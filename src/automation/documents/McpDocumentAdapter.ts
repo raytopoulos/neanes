@@ -1,4 +1,7 @@
+import { toRaw } from 'vue';
+
 import { ElementDiscovery } from '@/automation/documents/elementDiscovery';
+import { ScoreElement } from '@/models/Element';
 import type { Page } from '@/models/Page';
 import { Workspace } from '@/models/Workspace';
 import type { DocumentService } from '@/services/documents/DocumentService';
@@ -105,6 +108,20 @@ export class McpDocumentAdapter {
       });
     }
     return applied;
+  }
+
+  /**
+   * The refs that get_elements reports for the score elements among
+   * `objects` (other changed objects, such as collections, are skipped).
+   */
+  elementRefs(workspace: Workspace, objects: readonly object[]) {
+    const discovery = this.discovery(workspace);
+    return objects
+      .filter(
+        (object): object is ScoreElement =>
+          toRaw(object) instanceof ScoreElement,
+      )
+      .map((element) => discovery.reference(element));
   }
 
   private discovery(workspace: Workspace) {
