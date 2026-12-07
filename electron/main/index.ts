@@ -138,6 +138,7 @@ const recoveryStore = new RecoveryStore(
 
 const maxRecentFiles = 20;
 const storeFilePath = path.join(userDataPath, 'settings.json');
+const pluginsPath = path.join(userDataPath, 'plugins');
 
 const isMac = process.platform === 'darwin';
 const silentPdf = process.argv.includes('--silent-pdf');
@@ -3153,6 +3154,7 @@ app.on('ready', async () => {
       await automation.start();
       return;
     }
+    await fs.mkdir(pluginsPath, { recursive: true });
     setupAutoUpdater();
     await automation.start();
     if (!win) {
