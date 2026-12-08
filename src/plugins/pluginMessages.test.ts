@@ -30,6 +30,21 @@ describe('plugin messages', () => {
     expect(parsePluginRequest(call)).toEqual(call);
     expect(parsePluginRequest(write)).toEqual(write);
     expect(parsePluginRequest(start)).toEqual(start);
+    const names = {
+      neanes: 1,
+      kind: 'request',
+      id: 3,
+      method: 'i18n.neumeNames',
+    };
+    expect(parsePluginRequest(names)).toEqual(names);
+    const ocr = {
+      neanes: 1,
+      kind: 'request',
+      id: 4,
+      method: 'editor.importOcr',
+      params: { result: { pages: [] }, documentId: null, title: 'Page 1' },
+    };
+    expect(parsePluginRequest(ocr)).toEqual(ocr);
   });
 
   it('ignores anything else', () => {

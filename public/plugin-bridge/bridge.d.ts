@@ -28,6 +28,17 @@ export interface NeanesEditor {
   /** The document selected in the editor, or null when there is none. */
   selectedDocument(): Promise<NeanesDocumentSummary | null>;
   /**
+   * Makes the score of an OCR result (the Byzantine Chant OCR app's GET_RESULT
+   * answer): its groups become notes, martyriae, tempo signs, drop caps and a
+   * title, with their lyrics. They replace everything in `documentId`, as one
+   * undoable edit; when that document isn't open, or none is given, they go
+   * in a new document called `title`, which is selected.
+   */
+  importOcr(
+    result: unknown,
+    options?: { documentId?: string | null; title?: string },
+  ): Promise<{ documentId: string; created: boolean; elementCount: number }>;
+  /**
    * Called after edits, undo and redo. `elementRefs` are the changed elements,
    * as get_elements reports them (`elementRef`); null when unknown.
    */
@@ -60,6 +71,19 @@ export interface NeanesBackend {
   ): () => void;
 }
 
+export interface NeanesI18n {
+  /**
+   * The names of the neumes in the editor's language, as its toolbar shows
+   * them, by SBMuFL glyph name (e.g. "oligonKentimaBelow"). Glyphs of neumes
+   * that have no name are left out.
+   */
+  neumeNames(): Promise<{ language: string; names: Record<string, string> }>;
+  /** Called when the editor's language changes. */
+  onLanguageChange(
+    callback: (change: { language: string }) => void,
+  ): () => void;
+}
+
 /**
  * <neanes-icon name="eraser" weight="bold"> shows a Phosphor icon (weights:
  * regular, thin, light, bold, fill, duotone; https://phosphoricons.com).
@@ -76,7 +100,11 @@ declare global {
     'neanes-icon': NeanesIconElement;
   }
   interface Window {
-    readonly neanes: { editor: NeanesEditor; backend: NeanesBackend };
+    readonly neanes: {
+      editor: NeanesEditor;
+      backend: NeanesBackend;
+      i18n: NeanesI18n;
+    };
   }
   const neanes: Window['neanes'];
 }

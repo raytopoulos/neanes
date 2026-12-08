@@ -58,7 +58,9 @@ import type {
 } from '@/ipc/ipcChannels';
 import { IpcMainChannels, IpcRendererChannels } from '@/ipc/ipcChannels';
 import type { Workspace } from '@/models/Workspace';
+import { neumeNames } from '@/plugins/neumeNames';
 import {
+  type NeumeNamesResult,
   parsePluginRequest,
   type PluginEvent,
   type PluginHostMessage,
@@ -69,11 +71,17 @@ const props = defineProps<{
   plugin: OpenPluginArgs | null;
   workspace: Workspace;
   executeRequest(request: unknown): Promise<PluginReply>;
+  /** Puts an OCR result in a document; see useEditorAutomation. */
+  importOcr(params: {
+    result: unknown;
+    documentId: string | null;
+    title?: string;
+  }): Promise<PluginReply>;
   /** Element refs (as get_elements reports them) of changed elements. */
   elementRefs(workspace: Workspace, objects: readonly object[]): string[];
 }>();
 
-const { t } = useTranslation();
+const { t, i18next } = useTranslation();
 const reloadLabel = computed(() =>
   t(($) => $.menu.view.plugins.reloadPage, { ns: 'menu' }),
 );
@@ -101,6 +109,12 @@ async function handle(request: PluginRequest, pluginId: string) {
         ? { ok: true as const, result: reply.result }
         : { ok: false as const, error: reply.error };
     }
+    case 'editor.importOcr': {
+      const reply = await props.importOcr(request.params);
+      return reply.success
+        ? { ok: true as const, result: reply.result }
+        : { ok: false as const, error: reply.error };
+    }
     case 'backend.start': {
       const reply: PluginBackendStartReplyArgs =
         await window.ipcRenderer.invoke(
@@ -120,7 +134,19 @@ async function handle(request: PluginRequest, pluginId: string) {
     case 'backend.stop':
       EventBus.$emit(IpcRendererChannels.PluginBackendStop, pluginId);
       return { ok: true as const, result: null };
+    case 'i18n.neumeNames':
+      return {
+        ok: true as const,
+        result: {
+          language: i18next.language,
+          names: neumeNames(i18next.t),
+        } satisfies NeumeNamesResult,
+      };
   }
+}
+
+function onLanguageChanged(language: string) {
+  postEvent({ event: 'i18n.languageChanged', payload: { language } });
 }
 
 async function onMessage(event: MessageEvent) {
@@ -227,12 +253,14 @@ watch(
 
 onMounted(() => {
   window.addEventListener('message', onMessage);
+  i18next.on('languageChanged', onLanguageChanged);
   EventBus.$on(IpcMainChannels.PluginBackendData, onBackendData);
   EventBus.$on(IpcMainChannels.PluginBackendExit, onBackendExit);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('message', onMessage);
+  i18next.off('languageChanged', onLanguageChanged);
   EventBus.$off(IpcMainChannels.PluginBackendData, onBackendData);
   EventBus.$off(IpcMainChannels.PluginBackendExit, onBackendExit);
   if (props.plugin) {

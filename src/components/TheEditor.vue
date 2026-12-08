@@ -11114,6 +11114,7 @@ function renderTabLabel(tab: Tab) {
             :plugin="openPlugin"
             :workspace="selectedWorkspace"
             :execute-request="editorAutomation.executePluginRequest"
+            :import-ocr="editorAutomation.importOcrForPlugin"
             :element-refs="editorAutomation.pluginElementRefs"
           />
         </template>
