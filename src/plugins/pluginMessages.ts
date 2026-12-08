@@ -17,6 +17,16 @@ const pluginRequestSchema = z.discriminatedUnion('method', [
   z.strictObject({
     ...envelope,
     id: requestId,
+    method: z.literal('editor.importOcr'),
+    params: z.strictObject({
+      result: z.unknown(),
+      documentId: z.string().nullable(),
+      title: z.string().optional(),
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
     method: z.literal('backend.start'),
   }),
   z.strictObject({
@@ -30,7 +40,18 @@ const pluginRequestSchema = z.discriminatedUnion('method', [
     id: requestId,
     method: z.literal('backend.stop'),
   }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
+    method: z.literal('i18n.neumeNames'),
+  }),
 ]);
+
+/** The answer to i18n.neumeNames: neume names by SBMuFL glyph name. */
+export type NeumeNamesResult = {
+  language: string;
+  names: Record<string, string>;
+};
 
 export type PluginRequest = z.output<typeof pluginRequestSchema>;
 
@@ -52,6 +73,8 @@ export type PluginEvent =
   | { event: 'editor.selectionChanged'; payload: { documentId: string } }
   /** Another document became the selected one. */
   | { event: 'editor.documentChanged'; payload: { documentId: string } }
+  /** The editor's language changed; names asked for before are outdated. */
+  | { event: 'i18n.languageChanged'; payload: { language: string } }
   | { event: 'backend.data'; payload: { data: Uint8Array } }
   | {
       event: 'backend.exit';

@@ -4,6 +4,7 @@ import { EventBus } from '@/eventBus';
 import { IpcMainChannels, IpcRendererChannels } from '@/ipc/ipcChannels';
 import type { Page } from '@/models/Page';
 import type { Workspace } from '@/models/Workspace';
+import { ocrElementDefinitions, ocrResultSchema } from '@/plugins/ocrResult';
 import type { DocumentService } from '@/services/documents/DocumentService';
 import type { ScoreRenderSnapshot } from '@/services/rendering/scoreRenderSnapshot';
 import { OperationQueue } from '@/utils/OperationQueue';
@@ -44,6 +45,10 @@ export function useEditorAutomation(options: {
       ready() {},
       ownsPrivateWorkspace: () => false,
       executePluginRequest: async (): Promise<PluginReply> => ({
+        success: false,
+        error: automationError(new Error('Plugins are not available here.')),
+      }),
+      importOcrForPlugin: async (): Promise<PluginReply> => ({
         success: false,
         error: automationError(new Error('Plugins are not available here.')),
       }),
@@ -190,8 +195,95 @@ export function useEditorAutomation(options: {
     });
   }
 
+  /**
+   * Puts a plugin's OCR result in a document as one undoable edit: in place of
+   * everything in `documentId`, or in a new document when that one is not
+   * open (or none is given).
+   */
+  function importOcrForPlugin(params: {
+    result: unknown;
+    documentId: string | null;
+    title?: string;
+  }): Promise<PluginReply> {
+    return requestQueue.run(async () => {
+      try {
+        const result = ocrResultSchema.safeParse(params.result);
+        if (!result.success) {
+          throw new Error('INVALID_ARGUMENT: That is not an OCR result.');
+        }
+        const elements = ocrElementDefinitions(result.data);
+        const busy = options.busyState();
+        if (busy) {
+          throw editorBusyError(busy);
+        }
+        type Summary = {
+          documentId: string;
+          revision: number;
+          elementCount: number;
+        };
+        const execute = <T>(
+          tool: 'list_documents' | 'create_document' | 'edit_elements',
+          args: unknown,
+        ) => {
+          const request = parseAutomationRequest({ tool, arguments: args });
+          if (
+            request.tool === 'discover_score_files' ||
+            request.tool === 'batch_update_files'
+          ) {
+            throw new Error(`TOOL_NOT_AVAILABLE: ${request.tool}`);
+          }
+          return documentTools.execute(request) as Promise<T>;
+        };
+        const open = options.documents
+          .list()
+          .some((workspace) => workspace.id === params.documentId);
+        const created = !open;
+        let document = open
+          ? (await execute<Summary[]>('list_documents', {})).find(
+              (item) => item.documentId === params.documentId,
+            )!
+          : await execute<Summary>('create_document', { title: params.title });
+        const actions: unknown[] = [];
+        if (document.elementCount > 0) {
+          actions.push({
+            action: 'remove_range',
+            start: 0,
+            end: document.elementCount,
+          });
+        }
+        // An insert takes up to 1000 elements
+        for (let start = 0; start < elements.length; start += 1000) {
+          actions.push({
+            action: 'insert',
+            index: start,
+            elements: elements.slice(start, start + 1000),
+          });
+        }
+        if (actions.length > 0) {
+          document = await execute<Summary>('edit_elements', {
+            documentId: document.documentId,
+            expectedRevision: document.revision,
+            actions,
+            includeCreated: false,
+          });
+        }
+        return {
+          success: true,
+          result: {
+            documentId: document.documentId,
+            created,
+            elementCount: document.elementCount,
+          },
+        } as const;
+      } catch (error) {
+        return { success: false, error: automationError(error) } as const;
+      }
+    });
+  }
+
   return {
     executePluginRequest,
+    importOcrForPlugin,
     pluginElementRefs: (workspace: Workspace, objects: readonly object[]) =>
       documentTools.elementRefs(workspace, objects),
     ready: () => EventBus.$emit(IpcRendererChannels.AutomationReady),

@@ -66,6 +66,8 @@
       const documents = await editor.call('list_documents');
       return documents.find((document) => document.selected) ?? null;
     },
+    importOcr: (result, { documentId = null, title } = {}) =>
+      request('editor.importOcr', { result, documentId, title }),
     onChange: (callback) => on('editor.changed', callback),
     onSelectionChange: (callback) => on('editor.selectionChanged', callback),
     onDocumentChange: (callback) => on('editor.documentChanged', callback),
@@ -83,7 +85,12 @@
     onExit: (callback) => on('backend.exit', callback),
   };
 
-  window.neanes = Object.freeze({ editor, backend });
+  const i18n = {
+    neumeNames: () => request('i18n.neumeNames'),
+    onLanguageChange: (callback) => on('i18n.languageChanged', callback),
+  };
+
+  window.neanes = Object.freeze({ editor, backend, i18n });
 
   // <neanes-icon name="eraser"></neanes-icon> shows a Phosphor icon, as
   // Neanes' menus and dialogs do; `weight` is regular (default), thin, light,

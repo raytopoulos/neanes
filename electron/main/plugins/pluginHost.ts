@@ -72,7 +72,7 @@ export function installPluginHost(options: {
     { prefix: bridgePrefix, dir: options.bridgeDirs.bridge },
   ];
 
-  protocol.handle(pluginScheme.scheme, (request) => {
+  protocol.handle(pluginScheme.scheme, async (request) => {
     const url = new URL(request.url);
     const plugin = findPlugin(url.hostname);
     const file = !plugin
@@ -83,7 +83,11 @@ export function installPluginHost(options: {
     if (!file) {
       return new Response('Not found', { status: 404 });
     }
-    return net.fetch(pathToFileURL(file).toString());
+    // Not cached, so that reloading a plugin page picks up edited files.
+    const response = await net.fetch(pathToFileURL(file).toString());
+    const headers = new Headers(response.headers);
+    headers.set('Cache-Control', 'no-store');
+    return new Response(response.body, { status: response.status, headers });
   });
 
   const send = (channel: IpcMainChannels, args: unknown) =>
