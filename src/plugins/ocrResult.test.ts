@@ -104,6 +104,31 @@ describe('ocrElementDefinitions', () => {
     ]);
   });
 
+  it('tells which group each element came from', () => {
+    const result = ocrElementDefinitions(
+      ocrResultSchema.parse({
+        pages: [
+          {
+            page_area: 'left',
+            groups: [
+              { group: 0, type: 'title' },
+              { group: 1, type: 'note', neume: 'ison' },
+              // Left out, as Neanes doesn't know its neume
+              { group: 2, type: 'note', neume: 'notAGlyph' },
+            ],
+          },
+          { groups: [{ group: 0, type: 'note', neume: 'oligon' }] },
+        ],
+      }),
+    );
+    expect(
+      result.map(({ clientId, source }) => ({ clientId, source })),
+    ).toEqual([
+      { clientId: 'g0', source: { page: 0, pageArea: 'left', group: 1 } },
+      { clientId: 'g1', source: { page: 1, pageArea: null, group: 0 } },
+    ]);
+  });
+
   it('aligns a martyria right when it ends a line far from its note', () => {
     const groups = (x: number) => [
       { type: 'note', line: 0, neume: 'ison', box: [0, 0, 40, 40] },

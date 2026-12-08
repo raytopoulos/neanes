@@ -37,7 +37,27 @@ export interface NeanesEditor {
   importOcr(
     result: unknown,
     options?: { documentId?: string | null; title?: string },
-  ): Promise<{ documentId: string; created: boolean; elementCount: number }>;
+  ): Promise<{
+    documentId: string;
+    created: boolean;
+    elementCount: number;
+    /**
+     * The element each group of the result became: `page` is the index of
+     * its page in the result, `group` its number there.
+     */
+    groups: {
+      elementRef: string;
+      page: number;
+      pageArea: string | null;
+      group: number;
+    }[];
+  }>;
+  /**
+   * Selects staff elements of a document, which becomes the selected one, and
+   * scrolls to them: one element, or the range from the first to the last of
+   * several. No refs clear the selection.
+   */
+  select(documentId: string, elementRefs: string[]): Promise<void>;
   /**
    * Called after edits, undo and redo. `elementRefs` are the changed elements,
    * as get_elements reports them (`elementRef`); null when unknown.
@@ -48,8 +68,25 @@ export interface NeanesEditor {
       elementRefs: string[] | null;
     }) => void,
   ): () => void;
+  /**
+   * Called when the selection changes, also by select(). `elementRefs` are
+   * the selected elements: all of a range, the note of selected lyrics or of
+   * an annotation or alternate line, or a header or footer element. Empty when
+   * nothing is selected.
+   */
   onSelectionChange(
-    callback: (change: { documentId: string }) => void,
+    callback: (change: {
+      documentId: string;
+      kind:
+        | 'element'
+        | 'range'
+        | 'lyrics'
+        | 'annotation'
+        | 'alternateLine'
+        | 'headerFooter'
+        | null;
+      elementRefs: string[];
+    }) => void,
   ): () => void;
   /** Called when another document becomes the selected one. */
   onDocumentChange(

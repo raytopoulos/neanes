@@ -65,6 +65,7 @@ import {
   type PluginEvent,
   type PluginHostMessage,
   type PluginRequest,
+  type PluginSelectionKind,
 } from '@/plugins/pluginMessages';
 
 const props = defineProps<{
@@ -76,6 +77,14 @@ const props = defineProps<{
     result: unknown;
     documentId: string | null;
     title?: string;
+  }): Promise<PluginReply>;
+  /**
+   * Selects elements by ref in a document, which becomes the selected one;
+   * none clears the selection.
+   */
+  selectElements(params: {
+    documentId: string;
+    elementRefs: string[];
   }): Promise<PluginReply>;
   /** Element refs (as get_elements reports them) of changed elements. */
   elementRefs(workspace: Workspace, objects: readonly object[]): string[];
@@ -107,6 +116,12 @@ async function handle(request: PluginRequest, pluginId: string) {
       const reply = await props.executeRequest(request.params);
       return reply.success
         ? { ok: true as const, result: reply.result }
+        : { ok: false as const, error: reply.error };
+    }
+    case 'editor.select': {
+      const reply = await props.selectElements(request.params);
+      return reply.success
+        ? { ok: true as const, result: null }
         : { ok: false as const, error: reply.error };
     }
     case 'editor.importOcr': {
@@ -228,17 +243,72 @@ watch(
     postEvent({ event: 'editor.documentChanged', payload: { documentId } }),
 );
 
+/** What is selected in a document, for the selection event. */
+function selectionDetails(workspace: Workspace): {
+  kind: PluginSelectionKind | null;
+  elementRefs: string[];
+} {
+  const range = workspace.selectionRange;
+  if (range !== null) {
+    const start = Math.min(range.start, range.end);
+    const end = Math.max(range.start, range.end) + 1;
+    return {
+      kind: 'range',
+      elementRefs: props.elementRefs(
+        workspace,
+        workspace.activeStaff.elements.slice(start, end),
+      ),
+    };
+  }
+  // An annotation or alternate line keeps its note in selectedElement.
+  const candidates = [
+    [
+      'annotation',
+      workspace.selectedAnnotationElement,
+      workspace.selectedElement,
+    ],
+    [
+      'alternateLine',
+      workspace.selectedAlternateLineElement,
+      workspace.selectedElement,
+    ],
+    ['lyrics', workspace.selectedLyrics, workspace.selectedLyrics],
+    [
+      'headerFooter',
+      workspace.selectedHeaderFooterElement,
+      workspace.selectedHeaderFooterElement,
+    ],
+    ['element', workspace.selectedElement, workspace.selectedElement],
+  ] as const;
+  for (const [kind, selected, element] of candidates) {
+    if (selected !== null) {
+      return {
+        kind,
+        elementRefs:
+          element === null ? [] : props.elementRefs(workspace, [element]),
+      };
+    }
+  }
+  return { kind: null, elementRefs: [] };
+}
+
 watch(
   () => [
     props.workspace.selectedElement,
-    props.workspace.selectionRange,
+    props.workspace.selectionRange?.start,
+    props.workspace.selectionRange?.end,
     props.workspace.selectedLyrics,
+    props.workspace.selectedAnnotationElement,
+    props.workspace.selectedAlternateLineElement,
+    props.workspace.selectedHeaderFooterElement,
   ],
-  () =>
+  () => {
+    const workspace = toRaw(props.workspace);
     postEvent({
       event: 'editor.selectionChanged',
-      payload: { documentId: props.workspace.id },
-    }),
+      payload: { documentId: workspace.id, ...selectionDetails(workspace) },
+    });
+  },
 );
 
 // A backend belongs to the open plugin; switching plugins stops it.

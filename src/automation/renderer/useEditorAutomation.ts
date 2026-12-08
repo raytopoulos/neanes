@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted } from 'vue';
 
 import { EventBus } from '@/eventBus';
 import { IpcMainChannels, IpcRendererChannels } from '@/ipc/ipcChannels';
+import type { ScoreElement } from '@/models/Element';
 import type { Page } from '@/models/Page';
 import type { Workspace } from '@/models/Workspace';
 import { ocrElementDefinitions, ocrResultSchema } from '@/plugins/ocrResult';
@@ -53,6 +54,7 @@ export function useEditorAutomation(options: {
         error: automationError(new Error('Plugins are not available here.')),
       }),
       pluginElementRefs: (): string[] => [],
+      pluginElements: (): ScoreElement[] => [],
     };
   }
   const ipc = new AutomationIpcClient();
@@ -252,20 +254,49 @@ export function useEditorAutomation(options: {
           });
         }
         // An insert takes up to 1000 elements
-        for (let start = 0; start < elements.length; start += 1000) {
+        const definitions = elements.map(
+          ({ elementType, properties, clientId }) =>
+            clientId === undefined
+              ? { elementType, properties }
+              : { elementType, properties, clientId },
+        );
+        for (let start = 0; start < definitions.length; start += 1000) {
           actions.push({
             action: 'insert',
             index: start,
-            elements: elements.slice(start, start + 1000),
+            elements: definitions.slice(start, start + 1000),
           });
         }
+        const sources = new Map(
+          elements.flatMap(({ clientId, source }) =>
+            clientId === undefined ? [] : [[clientId, source!] as const],
+          ),
+        );
+        let groups: {
+          elementRef: string;
+          page: number;
+          pageArea: string | null;
+          group: number;
+        }[] = [];
         if (actions.length > 0) {
-          document = await execute<Summary>('edit_elements', {
+          const edited = await execute<
+            Summary & {
+              created?: { clientId: string | null; elementRef: string }[];
+            }
+          >('edit_elements', {
             documentId: document.documentId,
             expectedRevision: document.revision,
             actions,
-            includeCreated: false,
+            includeCreated: true,
           });
+          document = edited;
+          groups = (edited.created ?? []).flatMap(
+            ({ clientId, elementRef }) => {
+              const source =
+                clientId === null ? undefined : sources.get(clientId);
+              return source === undefined ? [] : [{ elementRef, ...source }];
+            },
+          );
         }
         return {
           success: true,
@@ -273,6 +304,7 @@ export function useEditorAutomation(options: {
             documentId: document.documentId,
             created,
             elementCount: document.elementCount,
+            groups,
           },
         } as const;
       } catch (error) {
@@ -286,6 +318,9 @@ export function useEditorAutomation(options: {
     importOcrForPlugin,
     pluginElementRefs: (workspace: Workspace, objects: readonly object[]) =>
       documentTools.elementRefs(workspace, objects),
+    /** The elements of refs a plugin gave; throws ELEMENT_NOT_FOUND. */
+    pluginElements: (workspace: Workspace, refs: readonly string[]) =>
+      documentTools.elementsByRef(workspace, refs),
     ready: () => EventBus.$emit(IpcRendererChannels.AutomationReady),
     ownsPrivateWorkspace: (workspace: Workspace) =>
       (privateStore?.owns(workspace) ?? false) ||
