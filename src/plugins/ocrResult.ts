@@ -24,6 +24,7 @@ import {
 const box = z.tuple([z.number(), z.number(), z.number(), z.number()]);
 const text = z.object({ text: z.string().optional() });
 const groupSchema = z.object({
+  group: z.number().int().nonnegative().optional(),
   type: z.string(),
   line: z.number().optional(),
   box: box.optional(),
@@ -41,6 +42,7 @@ const groupSchema = z.object({
 export const ocrResultSchema = z.object({
   pages: z.array(
     z.object({
+      page_area: z.string().nullable().optional(),
       segmentation: z.object({ oligon_width: z.number() }).optional(),
       groups: z.array(groupSchema),
     }),
@@ -50,9 +52,20 @@ export const ocrResultSchema = z.object({
 export type OcrResult = z.input<typeof ocrResultSchema>;
 type OcrGroup = z.output<typeof groupSchema>;
 
+/** The group of the OCR result that an element was made from. */
+export interface OcrGroupSource {
+  /** The index of its page in the result's pages. */
+  page: number;
+  pageArea: string | null;
+  group: number;
+}
+
 export interface OcrElementDefinition {
   elementType: ElementType;
   properties: Record<string, string | number | boolean>;
+  /** For edit_elements: `g` and the index of the element, with a source. */
+  clientId?: string;
+  source?: OcrGroupSource;
 }
 
 /** The neume of a glyph name, if it is one of the values of `kind`. */
@@ -111,12 +124,13 @@ export function ocrElementDefinitions(
   // The note whose syllable a melisma continues
   let syllable: OcrElementDefinition | null = null;
 
-  for (const page of result.pages) {
+  result.pages.forEach((page, pageIndex) => {
     const oligonWidth = page.segmentation?.oligon_width ?? 0;
     const signs = page.groups.filter((group) =>
       ['note', 'martyria', 'tempo'].includes(group.type),
     );
     page.groups.forEach((group) => {
+      const count = elements.length;
       if (group.type === 'title' && group.text) {
         elements.push({
           elementType: ElementType.TextBox,
@@ -183,7 +197,17 @@ export function ocrElementDefinitions(
           });
         }
       }
+      // Each group makes one element at most
+      if (elements.length > count && group.group !== undefined) {
+        const element = elements[count];
+        element.source = {
+          page: pageIndex,
+          pageArea: page.page_area ?? null,
+          group: group.group,
+        };
+        element.clientId = `g${count}`;
+      }
     });
-  }
+  });
   return elements;
 }

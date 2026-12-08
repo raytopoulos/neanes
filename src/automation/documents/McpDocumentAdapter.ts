@@ -124,6 +124,12 @@ export class McpDocumentAdapter {
       .map((element) => discovery.reference(element));
   }
 
+  /** The elements of refs, as get_elements reports them; ELEMENT_NOT_FOUND. */
+  elementsByRef(workspace: Workspace, refs: readonly string[]) {
+    const discovery = this.discovery(workspace);
+    return refs.map((ref) => discovery.resolve(workspace.score, ref).element);
+  }
+
   private discovery(workspace: Workspace) {
     let discovery = this.discoveries.get(workspace.id);
     if (discovery === undefined) {

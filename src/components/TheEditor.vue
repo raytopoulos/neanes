@@ -33,6 +33,8 @@ import Vue3TabsChrome from 'vue3-tabs-chrome';
 
 import WorkspacePageMeasurement from '@/automation/components/WorkspacePageMeasurement.vue';
 import WorkspaceTextBoxMeasurement from '@/automation/components/WorkspaceTextBoxMeasurement.vue';
+import { automationError } from '@/automation/contracts/errors';
+import type { PluginReply } from '@/automation/renderer/useEditorAutomation';
 import { useEditorDocumentAutomation } from '@/automation/renderer/useEditorDocumentAutomation';
 import {
   useTextBoxMeasurement,
@@ -3427,6 +3429,56 @@ function clearSelection() {
   selectedLyrics.value = null;
   selectedHeaderFooterElement.value = null;
   selectedWorkspace.value.insertAtStart = false;
+}
+
+/**
+ * Selects staff elements for a plugin, by ref: one element, or the range
+ * from the first to the last of several. The document becomes the selected
+ * one; no refs clear its selection.
+ */
+async function selectElementsForPlugin(params: {
+  documentId: string;
+  elementRefs: string[];
+}): Promise<PluginReply> {
+  try {
+    const workspace = workspaces.value.find(
+      (item) => item.id === params.documentId,
+    );
+    if (workspace === undefined) {
+      throw new Error('DOCUMENT_NOT_FOUND');
+    }
+    const staff = workspace.score.staff.elements;
+    const indices = editorAutomation
+      .pluginElements(workspace as Workspace, params.elementRefs)
+      .map((element) =>
+        staff.findIndex((item) => toRaw(item) === toRaw(element)),
+      );
+    if (indices.includes(-1)) {
+      throw new Error(
+        'INVALID_ELEMENT_RANGE: Only elements of the staff can be selected.',
+      );
+    }
+    if (workspace !== selectedWorkspace.value) {
+      selectedWorkspace.value = workspace as Workspace;
+      await nextTick();
+    }
+    leaveTextEditing();
+    clearSelection();
+    if (indices.length === 1) {
+      selectedElement.value = staff[indices[0]];
+    } else if (indices.length > 1) {
+      selectionRange.value = {
+        start: Math.min(...indices),
+        end: Math.max(...indices),
+      };
+    }
+    if (indices.length > 0) {
+      await revealElement(staff[Math.min(...indices)]);
+    }
+    return { success: true, result: null };
+  } catch (error) {
+    return { success: false, error: automationError(error) };
+  }
 }
 
 // Leaves any text element being edited before moving the insertion point.
@@ -11115,6 +11167,7 @@ function renderTabLabel(tab: Tab) {
             :workspace="selectedWorkspace"
             :execute-request="editorAutomation.executePluginRequest"
             :import-ocr="editorAutomation.importOcrForPlugin"
+            :select-elements="selectElementsForPlugin"
             :element-refs="editorAutomation.pluginElementRefs"
           />
         </template>

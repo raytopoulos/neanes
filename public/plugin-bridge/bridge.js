@@ -66,6 +66,8 @@
       const documents = await editor.call('list_documents');
       return documents.find((document) => document.selected) ?? null;
     },
+    select: (documentId, elementRefs) =>
+      request('editor.select', { documentId, elementRefs }),
     importOcr: (result, { documentId = null, title } = {}) =>
       request('editor.importOcr', { result, documentId, title }),
     onChange: (callback) => on('editor.changed', callback),

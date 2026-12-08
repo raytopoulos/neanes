@@ -17,6 +17,15 @@ const pluginRequestSchema = z.discriminatedUnion('method', [
   z.strictObject({
     ...envelope,
     id: requestId,
+    method: z.literal('editor.select'),
+    params: z.strictObject({
+      documentId: z.string(),
+      elementRefs: z.array(z.string()).max(10000),
+    }),
+  }),
+  z.strictObject({
+    ...envelope,
+    id: requestId,
     method: z.literal('editor.importOcr'),
     params: z.strictObject({
       result: z.unknown(),
@@ -61,6 +70,15 @@ export function parsePluginRequest(data: unknown): PluginRequest | null {
   return result.success ? result.data : null;
 }
 
+/** What is selected, as get_selection names it. */
+export type PluginSelectionKind =
+  | 'element'
+  | 'range'
+  | 'lyrics'
+  | 'annotation'
+  | 'alternateLine'
+  | 'headerFooter';
+
 export type PluginEvent =
   /**
    * The document changed. `elementRefs` lists the changed elements, as
@@ -70,7 +88,19 @@ export type PluginEvent =
       event: 'editor.changed';
       payload: { documentId: string; elementRefs: string[] | null };
     }
-  | { event: 'editor.selectionChanged'; payload: { documentId: string } }
+  /**
+   * The selection changed. `elementRefs` are the selected elements of the
+   * staff (all of a range, the note of selected lyrics), or of the header or
+   * footer; empty when nothing is selected.
+   */
+  | {
+      event: 'editor.selectionChanged';
+      payload: {
+        documentId: string;
+        kind: PluginSelectionKind | null;
+        elementRefs: string[];
+      };
+    }
   /** Another document became the selected one. */
   | { event: 'editor.documentChanged'; payload: { documentId: string } }
   /** The editor's language changed; names asked for before are outdated. */

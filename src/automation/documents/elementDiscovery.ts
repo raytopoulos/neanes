@@ -177,6 +177,11 @@ export class ElementDiscovery {
       : partialPropertySchema(element.elementType).parse(properties);
   }
 
+  /** The element of a ref, anywhere in the document, with where it is. */
+  resolve(score: Score, elementRef: string) {
+    return this.entry(score, elementRef);
+  }
+
   // Locate a referenced element anywhere in the document.
   private entry(score: Score, elementRef: string) {
     for (const entry of this.entries(score)) {

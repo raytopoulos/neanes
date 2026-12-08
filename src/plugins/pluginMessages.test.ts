@@ -45,6 +45,14 @@ describe('plugin messages', () => {
       params: { result: { pages: [] }, documentId: null, title: 'Page 1' },
     };
     expect(parsePluginRequest(ocr)).toEqual(ocr);
+    const select = {
+      neanes: 1,
+      kind: 'request',
+      id: 5,
+      method: 'editor.select',
+      params: { documentId: 'doc', elementRefs: ['a', 'b'] },
+    };
+    expect(parsePluginRequest(select)).toEqual(select);
   });
 
   it('ignores anything else', () => {
